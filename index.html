@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Калькулятор Ψ-пульса</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #0b1120 0%, #19233c 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+        .card {
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 32px;
+            padding: 30px 25px;
+            max-width: 550px;
+            width: 100%;
+            box-shadow: 0 25px 45px rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        h1 {
+            font-size: 1.8rem;
+            margin: 0 0 8px 0;
+            color: #ffffff;
+            text-align: center;
+        }
+        .sub {
+            text-align: center;
+            color: #b0c4ff;
+            font-size: 0.85rem;
+            margin-bottom: 28px;
+            border-bottom: 1px dashed rgba(255,255,255,0.3);
+            padding-bottom: 12px;
+        }
+        .input-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            color: #e0e7ff;
+            font-weight: 500;
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+        }
+        input {
+            width: 100%;
+            padding: 14px 16px;
+            border-radius: 28px;
+            border: none;
+            background: rgba(255,255,255,0.15);
+            color: white;
+            font-size: 1rem;
+            outline: none;
+        }
+        input:focus {
+            background: rgba(255,255,255,0.25);
+            box-shadow: 0 0 0 2px #6c8eff;
+        }
+        .coord-row {
+            display: flex;
+            gap: 15px;
+        }
+        .coord-row .input-group {
+            flex: 1;
+        }
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #5f7ef2;
+            border: none;
+            color: white;
+            font-weight: bold;
+            font-size: 1.1rem;
+            border-radius: 40px;
+            cursor: pointer;
+            margin-top: 10px;
+            box-shadow: 0 6px 0 #2e3f7e;
+        }
+        button:active {
+            transform: translateY(2px);
+            box-shadow: 0 3px 0 #2e3f7e;
+        }
+        .result {
+            margin-top: 32px;
+            background: rgba(0,0,0,0.5);
+            border-radius: 28px;
+            padding: 20px;
+            border-left: 5px solid #5f7ef2;
+        }
+        .result p {
+            margin: 12px 0;
+            color: #f0f3ff;
+            line-height: 1.4;
+        }
+        .result .label {
+            font-weight: 600;
+            color: #bfd6ff;
+            font-size: 0.9rem;
+            display: block;
+            margin-bottom: 6px;
+        }
+        .result .value {
+            font-size: 1.2rem;
+            font-weight: 500;
+            font-family: monospace;
+        }
+        @media (max-width: 500px) {
+            .coord-row {
+                flex-direction: column;
+                gap: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>Ψ-ПУЛЬС</h1>
+    <div class="sub">калькулятор пика волны</div>
+
+    <div class="coord-row">
+        <div class="input-group">
+            <label>Широта (°)</label>
+            <input type="text" id="lat" placeholder="например: 60.061574" value="00.000000">
+        </div>
+        <div class="input-group">
+            <label>Долгота (°)</label>
+            <input type="text" id="lon" placeholder="например: 30.397956" value="00.000000">
+        </div>
+    </div>
+
+    <div class="input-group">
+        <label>Высота (м, опционально)</label>
+        <input type="text" id="height" placeholder="≈ уровень моря" value="0">
+    </div>
+
+    <button id="calcBtn">РАССЧИТАТЬ ПИК Ψ-ПУЛЬСА</button>
+
+    <div id="resultArea" class="result" style="display: none;">
+        <p>
+            <span class="label">⚡ ВРЕМЯ ПИКА Ψ-ПУЛЬСА:</span><br>
+            <span class="value" id="peakTime">—</span>
+        </p>
+        <p>
+            <span class="label">🌀 ПОЛОЖЕНИЕ В КООРДИНАТАХ Ψ-ПУЛЬСА:</span><br>
+            <span class="value" id="psiComplex">—</span>
+        </p>
+    </div>
+</div>
+
+<script>
+    // ----- КОНСТАНТЫ -----
+    const T_PSI_SEC = 864000;               
+    const OMEGA_EARTH = 7.292115e-5;        // рад/с
+    const LAMBDA_PSI = 1e9;                // 10^9 м
+    const R_EARTH = 6371000;               // м
+    const G = 6.67430e-11;
+    const M_EARTH = 5.9722e24;
+    const C = 299792458;
+    const HEIGHT_FACTOR = (G * M_EARTH) / (C * C * R_EARTH * R_EARTH);
+    
+    // Параметры широтной амплитуды: A = A0 * (1 + beta * sin^2(latitude))
+    const A0 = 1.0;
+    const BETA = 0.5;
+    
+    // Эталон: 01 января 2026, 00:00:00 UTC — глобальный пик в точке (0° долготы, 0° широты, 0 м)
+    const REF_TIME_UNIX = 1735689600;
+    
+    function toRad(deg) {
+        return deg * Math.PI / 180;
+    }
+    
+    // Локальная временная поправка (секунды) относительно эталонной точки
+    function localTimeOffsetSeconds(latRad, lonRad, heightMeters) {
+        const lonOffset = lonRad / OMEGA_EARTH;
+        const cosLat = Math.cos(latRad);
+        const latOffset = (R_EARTH * cosLat * T_PSI_SEC) / LAMBDA_PSI;
+        const heightOffset = HEIGHT_FACTOR * heightMeters * T_PSI_SEC;
+        return lonOffset + latOffset + heightOffset;
+    }
+    
+    // Амплитуда, зависящая от широты
+    function latitudeAmplitude(latDeg) {
+        const latRad = toRad(latDeg);
+        const sinLat = Math.sin(latRad);
+        const sin2Lat = sinLat * sinLat;
+        return A0 * (1 + BETA * sin2Lat);
+    }
+    
+    // Ближайший пик после текущего момента
+    function findNearestPeakAfter(currentUnix, latRad, lonRad, heightMeters) {
+        const offset = localTimeOffsetSeconds(latRad, lonRad, heightMeters);
+        
+        // Время ближайшего пика в данной точке, если считать от эталона
+        // Пики наступают в моменты: REF_TIME_UNIX + offset + n * T_PSI_SEC
+        const firstPeak = REF_TIME_UNIX + offset;
+        
+        // Вычисляем, сколько периодов нужно добавить, чтобы пик был >= currentUnix
+        if (firstPeak >= currentUnix) {
+            return firstPeak;
+        }
+        
+        const diff = currentUnix - firstPeak;
+        const periodsToAdd = Math.ceil(diff / T_PSI_SEC);
+        return firstPeak + periodsToAdd * T_PSI_SEC;
+    }
+    
+    // Текущее положение в координатах Ψ-пульса (комплексное число)
+    function computePsiCurrent(currentUnix, latDeg, lonRad, heightMeters) {
+        const offsetSec = localTimeOffsetSeconds(toRad(latDeg), lonRad, heightMeters);
+        
+        // Глобальная фаза (в эталонной точке)
+        const globalPhase = (2 * Math.PI / T_PSI_SEC) * (currentUnix - REF_TIME_UNIX);
+        
+        // Локальная добавка фазы из-за координат
+        const localPhaseAdd = (2 * Math.PI / T_PSI_SEC) * offsetSec;
+        
+        const totalPhase = globalPhase + localPhaseAdd;
+        
+        // Амплитуда: широтная зависимость + годовая модуляция
+        const baseAmplitude = latitudeAmplitude(latDeg);
+        const yearSec = 31557600;
+        const epsilon = 0.2;
+        const amplitude = baseAmplitude * (1 + epsilon * Math.cos(2 * Math.PI * currentUnix / yearSec));
+        
+        const real = amplitude * Math.cos(totalPhase);
+        const imag = amplitude * Math.sin(totalPhase);
+        return { real, imag };
+    }
+    
+    // форматирование времени UTC
+    function formatUnixUTC(unixSec) {
+        const date = new Date(unixSec * 1000);
+        const year = date.getUTCFullYear();
+        const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(date.getUTCDate()).padStart(2, '0');
+        const hours = String(date.getUTCHours()).padStart(2, '0');
+        const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+        const seconds = String(date.getUTCSeconds()).padStart(2, '0');
+        return `${year}-${month}-${day} ${hours}:${minutes}:${seconds} UTC`;
+    }
+    
+    // главная функция вывода
+    function calculateAndDisplay(latDeg, lonDeg, heightM) {
+        const latRad = toRad(latDeg);
+        const lonRad = toRad(lonDeg);
+        const nowUnix = Math.floor(Date.now() / 1000);
+        
+        const peakUnix = findNearestPeakAfter(nowUnix, latRad, lonRad, heightM);
+        const peakTimeStr = formatUnixUTC(peakUnix);
+        
+        const psiNow = computePsiCurrent(nowUnix, latDeg, lonRad, heightM);
+        const psiFormatted = `${psiNow.real.toFixed(3)} ${psiNow.imag >= 0 ? '+' : '-'} ${Math.abs(psiNow.imag).toFixed(3)}i`;
+        
+        document.getElementById('peakTime').innerText = peakTimeStr;
+        document.getElementById('psiComplex').innerText = psiFormatted;
+        document.getElementById('resultArea').style.display = 'block';
+    }
+    
+    // обработчик кнопки
+    document.getElementById('calcBtn').addEventListener('click', () => {
+        let lat = parseFloat(document.getElementById('lat').value);
+        let lon = parseFloat(document.getElementById('lon').value);
+        let h = parseFloat(document.getElementById('height').value);
+        if (isNaN(lat)) lat = 0;
+        if (isNaN(lon)) lon = 0;
+        if (isNaN(h)) h = 0;
+        calculateAndDisplay(lat, lon, h);
+    });
+    
+    // при загрузке показать для нулевых координат
+    window.addEventListener('load', () => {
+        calculateAndDisplay(0, 0, 0);
+    });
+</script>
+</body>
+</html>
